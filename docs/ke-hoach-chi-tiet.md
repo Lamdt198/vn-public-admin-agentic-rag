@@ -38,19 +38,22 @@ So với bản kế hoạch nháp ban đầu dùng RAGFlow, bản kế hoạch *
 
 ---
 
-## 2. Lộ trình tổng thể (Tối ưu tiến độ cho PA 1)
+## 2. Lộ trình tổng thể & Tiến độ hiện tại (PA 1)
 
-Nhờ bỏ RAGFlow và triển khai khung code PA 1 gọn nhẹ ngay từ đầu, thời gian cho GĐ 1–2 được rút gọn để ưu tiên chiều sâu cho GĐ 3 (Agent lõi & Verifier), GĐ 4 (Thực nghiệm & Kiểm định) và GĐ 5 (Viết luận văn):
+Nhờ bỏ RAGFlow và triển khai khung code PA 1 gọn nhẹ ngay từ đầu, thời gian cho GĐ 1–2 được rút gọn để ưu tiên chiều sâu cho GĐ 3 (Agent lõi & Verifier), GĐ 4 (Thực nghiệm & Kiểm định) và GĐ 5 (Viết luận văn).
 
-| Giai đoạn | Nội dung chính | Thời gian dự kiến | Trạng thái |
-| :--- | :--- | :--- | :--- |
-| **GĐ 0** | Chốt đề tài, kiểm tra môi trường, khởi tạo repo & khung kiến trúc PA 1 | 09/12/2026 – 25/12/2026 | Đang hoàn tất |
-| **GĐ 1** | Thu thập 50 thủ tục hộ tịch + Kho pháp luật + 100 câu Benchmark + Import DB | 01/01/2027 – 15/02/2027 | Sắp bắt đầu |
-| **GĐ 2** | Hoàn thiện MVP PA 1 (Ingestion, Hybrid Search pgvector + FTS + RRF, API, UI) | 16/02/2027 – 31/03/2027 | Chưa bắt đầu |
-| **GĐ 3** | Hoàn thiện Agent lõi (Intent Router, Planner 3 vòng, SQL Tools, Claim Verifier) | 01/04/2027 – 15/06/2027 | Chưa bắt đầu |
-| **GĐ 4** | Thực nghiệm 5 cấu hình, Ablation, Qwen, Human Eval, Scale Test, Case Study | 16/06/2027 – 31/08/2027 | Chưa bắt đầu |
-| **GĐ 5** | Viết Luận văn (Chương 1–5) & Đối chiếu 100% số liệu thực nghiệm | 01/09/2027 – 31/10/2027 | Chưa bắt đầu |
-| **GĐ 6** | Chuẩn bị Demo, Slide, Video dự phòng & Tập Phản biện hội đồng | 01/11/2027 – 15/12/2027 | Chưa bắt đầu |
+> **Theo dõi chi tiết 32 task (`T0.1`–`T6.3`), mốc ngày dự kiến và tiến độ từng đầu việc tại:** [`docs/danh-sach-task.md`](./danh-sach-task.md)
+
+| Giai đoạn | Nội dung chính | Thời gian dự kiến | Số task | Tiến độ | Trạng thái |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| **GĐ 0** | Chốt đề tài, kiểm tra môi trường, khởi tạo repo & khung kiến trúc PA 1 | 09/12/2026 – 25/12/2026 | 5 | `█████░░░░░ 50%` | Đang hoàn tất |
+| **GĐ 1** | Thu thập 50 thủ tục hộ tịch + Kho pháp luật + 100 câu Benchmark + Import DB | 01/01/2027 – 15/02/2027 | 6 | `██░░░░░░░░ 17%` | Đã có starter |
+| **GĐ 2** | Hoàn thiện MVP PA 1 (Ingestion, Hybrid Search pgvector + FTS + RRF, API, UI) | 16/02/2027 – 31/03/2027 | 3 | `░░░░░░░░░░ 0%` | Chưa bắt đầu |
+| **GĐ 3** | Hoàn thiện Agent lõi (Intent Router, Planner 3 vòng, SQL Tools, Claim Verifier) | 01/04/2027 – 15/06/2027 | 5 | `░░░░░░░░░░ 0%` | Chưa bắt đầu |
+| **GĐ 4** | Thực nghiệm 5 cấu hình, Ablation, Qwen, Human Eval, Scale Test, Case Study | 16/06/2027 – 31/08/2027 | 6 | `░░░░░░░░░░ 0%` | Chưa bắt đầu |
+| **GĐ 5** | Viết Luận văn (Chương 1–5) & Đối chiếu 100% số liệu thực nghiệm | 01/09/2027 – 31/10/2027 | 4 | `░░░░░░░░░░ 0%` | Chưa bắt đầu |
+| **GĐ 6** | Chuẩn bị Demo, Slide, Video dự phòng & Tập Phản biện hội đồng | 01/11/2027 – 15/12/2027 | 3 | `░░░░░░░░░░ 0%` | Chưa bắt đầu |
+| **Tổng** | **Toàn bộ lộ trình luận văn PA 1** | **12/2026 – 12/2027** | **32** | **`█░░░░░░░░░ 11%`** | **Đang triển khai** |
 
 ---
 

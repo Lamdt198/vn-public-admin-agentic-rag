@@ -17,35 +17,48 @@ import {
   type AppendMessage,
   type ThreadMessageLike,
 } from "@assistant-ui/react";
-import {
-  ArrowDown,
-  Loader2,
-  Send,
-  ShieldCheck,
-  Square,
-} from "lucide-react";
+import { ArrowDown, Loader2, Send, Square } from "lucide-react";
 import { AssistantMessageCard } from "@/components/AssistantMessageCard";
 import { EmptyStateHome } from "@/components/EmptyStateHome";
-import { Header } from "@/components/Header";
+import { Header, type HealthState } from "@/components/Header";
+import { MobileBottomNav } from "@/components/MobileBottomNav";
+import { ProcedureDetailView } from "@/components/ProcedureDetailView";
+import { ProcedureListView } from "@/components/ProcedureListView";
+import { SystemStatusView } from "@/components/SystemStatusView";
 import { UserMessageCard } from "@/components/UserMessageCard";
-import { sendChatQuestion } from "@/lib/api";
+import { VerificationSidePanel } from "@/components/VerificationSidePanel";
+import { fetchHealth, fetchThuTucList, sendChatQuestion } from "@/lib/api";
 import {
-  RAG_CONFIGS,
-  type ConversationMessage,
-  type RagConfigId,
+  mergeWithApiProcedures,
+  PROCEDURES_CATALOG,
+  REFUSAL_SUGGESTIONS,
+  type ProcedureItem,
+} from "@/lib/procedures";
+import type {
+  AppView,
+  ChatResponse,
+  ConversationMessage,
+  RagConfigId,
 } from "@/types/rag";
 
 interface ChatActionsContextValue {
   sendQuestion: (question: string) => void;
+  inspectResponse: (response: ChatResponse, config?: RagConfigId) => void;
 }
 
 const ChatActionsContext = createContext<ChatActionsContextValue>({
   sendQuestion: () => {},
+  inspectResponse: () => {},
 });
 
 function AssistantMessageSlot() {
-  const { sendQuestion } = useContext(ChatActionsContext);
-  return <AssistantMessageCard onSelectSuggestion={sendQuestion} />;
+  const { sendQuestion, inspectResponse } = useContext(ChatActionsContext);
+  return (
+    <AssistantMessageCard
+      onSelectSuggestion={sendQuestion}
+      onInspectResponse={inspectResponse}
+    />
+  );
 }
 
 const THREAD_MESSAGE_COMPONENTS = {
@@ -77,10 +90,25 @@ function createMessageId(prefix: string): string {
 }
 
 export function ChatWorkspace() {
+  const [activeView, setActiveView] = useState<AppView>("home");
+  const [procedures, setProcedures] =
+    useState<ProcedureItem[]>(PROCEDURES_CATALOG);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedProcedure, setSelectedProcedure] = useState<ProcedureItem>(
+    PROCEDURES_CATALOG[0]
+  );
+
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [isRunning, setIsRunning] = useState(false);
   const [selectedConfig, setSelectedConfig] =
     useState<RagConfigId>("agentic-gemini");
+  const [inspectedPanel, setInspectedPanel] = useState<{
+    response: ChatResponse;
+    config?: RagConfigId;
+  } | null>(null);
+
+  const [health, setHealth] = useState<HealthState>({ kind: "loading" });
+  const [isRefreshingHealth, setIsRefreshingHealth] = useState(false);
 
   const configRef = useRef<RagConfigId>(selectedConfig);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -89,10 +117,52 @@ export function ChatWorkspace() {
     configRef.current = selectedConfig;
   }, [selectedConfig]);
 
+  // Live health polling (/api/health)
+  const checkHealth = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setIsRefreshingHealth(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const data = await fetchHealth(controller.signal);
+      setHealth({ kind: "online", data });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Không thể kết nối máy chủ API";
+      setHealth({ kind: "offline", error: msg });
+    } finally {
+      clearTimeout(timer);
+      setIsRefreshingHealth(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkHealth(false);
+    const interval = setInterval(() => {
+      void checkHealth(false);
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [checkHealth]);
+
+  // Enrich procedures catalog from live PostgreSQL API (/api/thu-tuc)
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchThuTucList("ho-tich", controller.signal)
+      .then((apiItems) => {
+        if (apiItems.length > 0) {
+          setProcedures(mergeWithApiProcedures(apiItems));
+        }
+      })
+      .catch(() => {
+        // Fallback smoothly to local catalog when API is offline
+      });
+    return () => controller.abort();
+  }, []);
+
   const executeQuestion = useCallback(async (rawQuestion: string) => {
     const question = rawQuestion.trim();
     if (!question) return;
 
+    setActiveView("chat");
     const currentConfig = configRef.current;
 
     const userMsg: ConversationMessage = {
@@ -126,6 +196,7 @@ export function ChatWorkspace() {
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
+      setInspectedPanel({ response, config: currentConfig });
     } catch (err) {
       if (controller.signal.aborted) {
         return;
@@ -180,6 +251,8 @@ export function ChatWorkspace() {
     abortControllerRef.current = null;
     setIsRunning(false);
     setMessages([]);
+    setInspectedPanel(null);
+    setActiveView("chat");
   }, []);
 
   const runtime = useExternalStoreRuntime<ConversationMessage>({
@@ -197,124 +270,222 @@ export function ChatWorkspace() {
           void executeQuestion(q);
         }
       },
+      inspectResponse: (response: ChatResponse, config?: RagConfigId) => {
+        setInspectedPanel({ response, config });
+      },
     }),
     [executeQuestion, isRunning]
   );
 
-  const activeConfigMeta =
-    RAG_CONFIGS.find((c) => c.id === selectedConfig) ?? RAG_CONFIGS[0];
+  const latestResponse = useMemo(() => {
+    if (inspectedPanel) return inspectedPanel;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      if (m.role === "assistant" && m.response) {
+        return { response: m.response, config: m.config };
+      }
+    }
+    return null;
+  }, [inspectedPanel, messages]);
+
+  const handleSearchProcedures = useCallback((q: string) => {
+    setSearchQuery(q);
+    setActiveView("procedures");
+  }, []);
+
+  const handleOpenProcedureDetail = useCallback((proc: ProcedureItem) => {
+    setSelectedProcedure(proc);
+    setActiveView("detail");
+  }, []);
+
+  const handleAskAssistant = useCallback(
+    (question?: string) => {
+      setActiveView("chat");
+      if (question && question.trim() && !isRunning) {
+        void executeQuestion(question);
+      }
+    },
+    [executeQuestion, isRunning]
+  );
 
   return (
     <ChatActionsContext.Provider value={actionsContextValue}>
       <AssistantRuntimeProvider runtime={runtime}>
-        <div className="flex min-h-screen flex-col bg-[var(--color-surface-canvas)]">
+        <div className="flex min-h-screen flex-col bg-[var(--color-surface-canvas)] pb-[72px] md:pb-0">
           <Header
+            activeView={activeView}
+            onNavigate={setActiveView}
             selectedConfig={selectedConfig}
             onConfigChange={setSelectedConfig}
-            hasMessages={messages.length > 0}
             onResetChat={handleResetChat}
+            health={health}
+            isRefreshingHealth={isRefreshingHealth}
+            onRefreshHealth={() => void checkHealth(true)}
           />
 
-          <ThreadPrimitive.Root className="relative flex flex-1 flex-col">
-            <ThreadPrimitive.Viewport className="flex-1 overflow-y-auto">
-              <ThreadPrimitive.Empty>
-                <EmptyStateHome
-                  selectedConfig={selectedConfig}
-                  onSubmitQuestion={actionsContextValue.sendQuestion}
+          <main className="flex flex-1 flex-col">
+            {/* View 1: WEB 01 Trang chủ */}
+            {activeView === "home" && (
+              <EmptyStateHome
+                procedures={procedures}
+                onSearchProcedures={handleSearchProcedures}
+                onAskAssistant={handleAskAssistant}
+                onSelectProcedure={handleOpenProcedureDetail}
+              />
+            )}
+
+            {/* View 2: WEB 03 Danh sách thủ tục */}
+            {activeView === "procedures" && (
+              <ProcedureListView
+                procedures={procedures}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                onSelectProcedure={handleOpenProcedureDetail}
+                onAskAssistant={handleAskAssistant}
+              />
+            )}
+
+            {/* View 3: WEB 04 Chi tiết thủ tục */}
+            {activeView === "detail" && (
+              <ProcedureDetailView
+                procedure={selectedProcedure}
+                onBackToList={() => setActiveView("procedures")}
+                onAskAboutProcedure={(q) => handleAskAssistant(q)}
+              />
+            )}
+
+            {/* View 4: APP 07 Trạng thái hệ thống */}
+            {activeView === "status" && (
+              <SystemStatusView
+                health={health}
+                isRefreshingHealth={isRefreshingHealth}
+                onRefreshHealth={() => void checkHealth(true)}
+                selectedConfig={selectedConfig}
+                onConfigChange={setSelectedConfig}
+                onStartNewChat={handleResetChat}
+              />
+            )}
+
+            {/* View 5: WEB 02 Chat 2 cột (+ FIX 2 + WEB 05 + SELF 8) */}
+            {activeView === "chat" && (
+              <div className="mx-auto grid w-full max-w-[1360px] flex-1 grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_390px] lg:px-8 xl:grid-cols-[minmax(0,1fr)_440px]">
+                {/* Left White Chat Card */}
+                <section className="flex min-h-[580px] flex-col rounded-[12px] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:min-h-[680px]">
+                  <ThreadPrimitive.Root className="relative flex flex-1 flex-col">
+                    <ThreadPrimitive.Viewport className="flex-1 overflow-y-auto px-4 pt-5 pb-6 sm:px-6">
+                      <div className="mb-5 text-center text-[12px] font-medium text-[var(--color-text-muted)]">
+                        Hôm nay
+                      </div>
+
+                      <ThreadPrimitive.Empty>
+                        <div className="mx-auto max-w-xl space-y-4 py-6 text-center">
+                          <h2 className="text-[18px] font-bold text-[var(--color-text-primary)]">
+                            Hỏi trợ lý về thủ tục Hộ tịch
+                          </h2>
+                          <p className="text-[13px] leading-relaxed text-[var(--color-text-muted)]">
+                            Trả lời kèm trích dẫn chính thức từ
+                            dichvucong.gov.vn và văn bản quy phạm pháp luật.
+                            Không suy đoán khi thiếu tài liệu.
+                          </p>
+                          <div className="space-y-2 pt-2 text-left">
+                            {REFUSAL_SUGGESTIONS.map((q) => (
+                              <button
+                                key={q}
+                                type="button"
+                                onClick={() => actionsContextValue.sendQuestion(q)}
+                                className="block w-full rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface-canvas)] px-4 py-3 text-[13px] font-medium text-[var(--color-primary)] transition-colors hover:border-[var(--color-primary-border)] hover:bg-[var(--color-primary-soft)]"
+                              >
+                                {q}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </ThreadPrimitive.Empty>
+
+                      {messages.length > 0 && (
+                        <div className="flex flex-col gap-5">
+                          <ThreadPrimitive.Messages
+                            components={THREAD_MESSAGE_COMPONENTS}
+                          />
+
+                          {/* Loading state per Figma SELF 8 */}
+                          {isRunning && (
+                            <div className="flex items-center gap-3 rounded-[12px] border border-[var(--color-primary-border)] bg-[var(--color-surface-canvas)] px-4 py-3.5 text-[13px] text-[var(--color-text-secondary)]">
+                              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--color-primary)]" />
+                              <span>
+                                Đang kiểm tra… Đang tìm tài liệu vòng 1… Trả lời
+                                sẽ kèm trích dẫn, không suy đoán khi thiếu tài
+                                liệu.
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </ThreadPrimitive.Viewport>
+
+                    {/* Scroll to bottom pill */}
+                    {messages.length > 0 && (
+                      <div className="pointer-events-none flex justify-center pb-2">
+                        <ThreadPrimitive.ScrollToBottom className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-white px-3 py-1 text-[12px] font-medium text-[var(--color-text-secondary)] shadow-sm hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] disabled:hidden">
+                          <ArrowDown className="h-3.5 w-3.5" />
+                          <span>Cuộn xuống</span>
+                        </ThreadPrimitive.ScrollToBottom>
+                      </div>
+                    )}
+
+                    {/* Rounded-24px Composer Bar (Figma WEB 02 + SELF 8 disabled style) */}
+                    <div className="border-t border-slate-100 p-4 sm:px-6">
+                      <ComposerPrimitive.Root className="gov-input-focus flex items-end gap-2.5 rounded-[24px] border border-[var(--color-border-input)] bg-white p-1.5 pl-4 transition-all">
+                        <ComposerPrimitive.Input
+                          rows={1}
+                          autoFocus
+                          placeholder="Nhập câu hỏi…"
+                          className="max-h-32 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-[14px] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none"
+                        />
+
+                        {isRunning ? (
+                          <ComposerPrimitive.Cancel
+                            aria-label="Dừng truy vấn"
+                            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[20px] bg-red-600 px-4 text-[13px] font-bold text-white transition-colors hover:bg-red-700"
+                          >
+                            <Square className="h-3.5 w-3.5 fill-current" />
+                            <span>Dừng</span>
+                          </ComposerPrimitive.Cancel>
+                        ) : (
+                          <ComposerPrimitive.Send
+                            aria-label="Gửi câu hỏi"
+                            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[20px] bg-[var(--color-primary)] px-5 text-[13px] font-bold text-white transition-colors hover:bg-[var(--color-primary-hover)] disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                            <span>Gửi</span>
+                          </ComposerPrimitive.Send>
+                        )}
+                      </ComposerPrimitive.Root>
+                    </div>
+                  </ThreadPrimitive.Root>
+                </section>
+
+                {/* Right White Verification Panel */}
+                <VerificationSidePanel
+                  response={latestResponse?.response}
+                  configId={latestResponse?.config ?? selectedConfig}
                   isRunning={isRunning}
                 />
-              </ThreadPrimitive.Empty>
-
-              {messages.length > 0 && (
-                <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 pt-6 pb-8 sm:px-6">
-                  <ThreadPrimitive.Messages
-                    components={THREAD_MESSAGE_COMPONENTS}
-                  />
-
-                  {isRunning && (
-                    <div className="mx-auto w-full max-w-4xl">
-                      <div className="flex items-center gap-3 rounded-[12px] border border-[var(--color-primary-border)] bg-white px-4 py-3.5 text-sm text-[var(--color-text-secondary)] shadow-xs">
-                        <Loader2 className="h-4 w-4 animate-spin text-[var(--color-primary)]" />
-                        <span>
-                          Đang tra cứu văn bản hộ tịch &amp; kiểm chứng trích
-                          dẫn ({activeConfigMeta.label})...
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </ThreadPrimitive.Viewport>
-
-            {/* Scroll to bottom floating button */}
-            {messages.length > 0 && (
-              <div className="pointer-events-none sticky bottom-28 z-10 flex justify-center">
-                <ThreadPrimitive.ScrollToBottom className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--color-text-secondary)] shadow-md transition-colors hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] disabled:hidden">
-                  <ArrowDown className="h-3.5 w-3.5" />
-                  <span>Cuộn xuống mới nhất</span>
-                </ThreadPrimitive.ScrollToBottom>
               </div>
             )}
+          </main>
 
-            {/* Bottom Composer Bar (visible in active conversation) */}
-            {messages.length > 0 && (
-              <div className="sticky bottom-0 z-20 border-t border-[var(--color-border)] bg-white/95 px-4 py-3 backdrop-blur-sm sm:px-6">
-                <div className="mx-auto max-w-4xl">
-                  <ComposerPrimitive.Root className="flex items-end gap-2 rounded-[12px] border border-[var(--color-border-strong)] bg-[var(--color-surface-muted)] p-2 transition-colors focus-within:border-[var(--color-primary)] focus-within:bg-white focus-within:ring-2 focus-within:ring-[var(--color-primary)]/15">
-                    <ComposerPrimitive.Input
-                      rows={1}
-                      autoFocus
-                      placeholder="Nhập câu hỏi tiếp theo về thủ tục hộ tịch (ví dụ: lệ phí, giấy tờ, thời hạn)..."
-                      className="max-h-36 min-h-[40px] flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-[var(--color-text-primary)] placeholder:text-slate-400 focus:outline-none sm:text-[15px]"
-                    />
+          {/* Soft Blue Footer Bar (Figma WEB 01/02/03/04: #EAF2FB, 40px) */}
+          <footer className="hidden min-h-[40px] items-center justify-center bg-[var(--color-primary-footer)] px-4 py-2 text-center text-[12px] text-[var(--color-primary)] md:flex">
+            Trợ lý Dịch vụ công — Lĩnh vực Hộ tịch • UBND cấp xã • Nguồn:
+            dichvucong.gov.vn • Trả lời từ tài liệu chính thức
+          </footer>
 
-                    {isRunning ? (
-                      <ComposerPrimitive.Cancel
-                        aria-label="Dừng truy vấn"
-                        className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] bg-red-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-red-700"
-                      >
-                        <Square className="h-3.5 w-3.5 fill-current" />
-                        <span>Dừng</span>
-                      </ComposerPrimitive.Cancel>
-                    ) : (
-                      <ComposerPrimitive.Send
-                        aria-label="Gửi câu hỏi"
-                        className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] bg-[var(--color-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--color-primary-hover)] disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
-                      >
-                        <Send className="h-4 w-4" />
-                        <span>Gửi</span>
-                      </ComposerPrimitive.Send>
-                    )}
-                  </ComposerPrimitive.Root>
-
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--color-text-muted)]">
-                    <span className="inline-flex items-center gap-1">
-                      <ShieldCheck className="h-3.5 w-3.5 text-[var(--color-primary)]" />
-                      Câu trả lời được đối chiếu với cơ sở dữ liệu thủ tục Hộ
-                      tịch thí điểm.
-                    </span>
-                    <span className="font-medium text-[var(--color-text-secondary)]">
-                      Cấu hình: {activeConfigMeta.label}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </ThreadPrimitive.Root>
-
-          {/* Compact Footer on Empty State */}
-          {messages.length === 0 && (
-            <footer className="border-t border-[var(--color-border)] bg-white py-3.5 text-center text-xs text-[var(--color-text-muted)]">
-              <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4">
-                <span>
-                  Luận văn Thạc sĩ — Agentic RAG giảm ảo giác trong hỏi đáp thủ
-                  tục hành chính tiếng Việt
-                </span>
-                <span className="hidden text-slate-300 sm:inline">|</span>
-                <span>Lĩnh vực thí điểm: 50 Thủ tục Hộ tịch</span>
-              </div>
-            </footer>
-          )}
+          {/* Mobile Bottom Nav (Figma FIX 3: 4 items, 88px touch area, active pill) */}
+          <MobileBottomNav
+            activeView={activeView}
+            onNavigate={setActiveView}
+          />
         </div>
       </AssistantRuntimeProvider>
     </ChatActionsContext.Provider>

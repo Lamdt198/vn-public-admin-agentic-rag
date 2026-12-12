@@ -4,6 +4,8 @@ export type RagConfigId =
   | "agentic-no-rewrite"
   | "agentic-no-verify";
 
+export type AppView = "home" | "procedures" | "detail" | "chat" | "status";
+
 export interface RagConfigOption {
   id: RagConfigId;
   label: string;
@@ -15,8 +17,8 @@ export interface RagConfigOption {
 export const RAG_CONFIGS: RagConfigOption[] = [
   {
     id: "agentic-gemini",
-    label: "Agentic RAG (Đầy đủ)",
-    shortLabel: "Agentic RAG",
+    label: "Agentic Gemini (Đầy đủ)",
+    shortLabel: "Agentic Gemini",
     tag: "Đề xuất",
     description:
       "Định tuyến ý định + 3 vòng truy xuất Hybrid/SQL + kiểm chứng trích dẫn",
@@ -78,6 +80,17 @@ export interface HealthResponse {
   status: string;
   database?: string;
   mode?: string;
+}
+
+export interface ThuTucDto {
+  maThuTuc: string;
+  ten: string;
+  linhVuc: string;
+  coQuan: string;
+  phiVnd: number;
+  thoiHanNgay: number;
+  vanBanCanCu?: string | null;
+  urlGoc?: string | null;
 }
 
 export interface ConversationMessage {

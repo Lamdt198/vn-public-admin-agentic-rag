@@ -1,24 +1,32 @@
 @import "tailwindcss";
 
 :root {
+  /* Primary brand tokens (Figma FIX 5 & FIX 6) */
   --color-primary: #0b4f9c;
   --color-primary-hover: #083d7a;
   --color-primary-soft: #eaf2fc;
+  --color-primary-footer: #eaf2fb;
   --color-primary-border: #c5dbf5;
 
+  /* Surfaces & borders */
   --color-surface-canvas: #f4f7fb;
   --color-surface-card: #ffffff;
+  --color-surface-bubble: #f2f5f9;
   --color-surface-muted: #f8fafc;
   --color-border: #dbe4f0;
+  --color-border-input: #cbd6e4;
   --color-border-strong: #c2d1e5;
 
+  /* Typography colors — WCAG >= 4.5:1 for small text (Figma FIX 5) */
   --color-text-primary: #0f172a;
   --color-text-secondary: #334155;
   --color-text-muted: #64748b;
 
+  /* Semantic tokens */
   --color-success-bg: #ecfdf5;
   --color-success-border: #a7f3d0;
   --color-success-text: #065f46;
+  --color-status-dot: #00a651; /* Only for dots/icons >=18px per Figma FIX 5 */
 
   --color-warning-bg: #fffbeb;
   --color-warning-border: #fde68a;
@@ -28,7 +36,12 @@
   --color-danger-border: #fecaca;
   --color-danger-text: #991b1b;
 
+  /* Disabled state (Figma SELF 8) */
+  --color-disabled-bg: #dbe4f0;
+  --color-disabled-text: #64748b;
+
   --radius-base: 12px;
+  --radius-pill: 24px;
 }
 
 @theme inline {
@@ -49,7 +62,7 @@
 
 html,
 body {
-  height: 100%;
+  min-height: 100%;
   background-color: var(--color-surface-canvas);
   color: var(--color-text-primary);
   font-family: var(--font-sans);
@@ -57,7 +70,15 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Crisp custom scrollbars for citation & trace panels */
+/* Figma FIX 6 focus ring for inputs */
+.gov-input-focus:focus,
+.gov-input-focus:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-soft);
+  outline: none;
+}
+
+/* Crisp custom scrollbars */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;

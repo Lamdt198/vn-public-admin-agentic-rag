@@ -3,6 +3,7 @@ import type {
   ChatResponse,
   HealthResponse,
   RagConfigId,
+  ThuTucDto,
 } from "@/types/rag";
 
 export const API_BASE_URL = (
@@ -24,6 +25,28 @@ export async function fetchHealth(
   }
 
   return (await response.json()) as HealthResponse;
+}
+
+export async function fetchThuTucList(
+  linhVuc = "ho-tich",
+  signal?: AbortSignal
+): Promise<ThuTucDto[]> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/thu-tuc?linh_vuc=${encodeURIComponent(linhVuc)}`,
+    {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal,
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+
+  const data = await response.json();
+  return Array.isArray(data) ? (data as ThuTucDto[]) : [];
 }
 
 export async function sendChatQuestion(
